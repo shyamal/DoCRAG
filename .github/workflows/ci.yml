@@ -1,0 +1,209 @@
+###############################################################
+# EKI — Continuous Integration Pipeline
+#
+# TRIGGERS:
+#   - Push to main or develop branches
+#   - Pull Request targeting main or develop
+#
+# JOBS (run in parallel where possible):
+#   1. test    — Run the full pytest suite (56 tests)
+#   2. lint    — Check code style with ruff
+#   3. docker  — Build the Docker image (verify it compiles)
+#
+# KEY CONCEPT — Why CI/CD?
+#   Without CI: developer pushes broken code → production breaks
+#               team discovers bug hours/days later
+#   With CI:    broken code detected in minutes → PR blocked
+#               only passing code reaches main
+#
+# KEY CONCEPT — GitHub Actions Syntax:
+#   on:        when to run (push, PR, schedule, etc.)
+#   jobs:      what to run
+#   steps:     ordered list of actions within a job
+#   uses:      reference to a reusable Action (marketplace)
+#   run:       shell command to execute
+#   env:       environment variables for this step/job
+#   with:      parameters for an Action
+###############################################################
+
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+# Cancel previous runs if a new push is made (saves CI minutes)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ──────────────────────────────────────────────────────────
+  # Job 1: Run the test suite
+  # ──────────────────────────────────────────────────────────
+  test:
+    name: "Tests (Python ${{ matrix.python-version }})"
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        # Test on Python 3.12 (our pinned version)
+        # Add 3.11 here if you want multi-version coverage
+        python-version: ["3.12"]
+
+    steps:
+      # 1. Checkout the repository
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 2. Set up Python
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"    # Cache pip dependencies between runs
+
+      # 3. Install dependencies
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # 4. Run tests with pytest
+      #    --tb=short: Short traceback format (cleaner CI output)
+      #    -q: Quiet mode (less noise in CI logs)
+      #    --asyncio-mode=strict: Explicit async test mode
+      - name: Run tests
+        env:
+          # Tests don't call real OpenAI — we mock it.
+          # But the settings validator requires the key to be set.
+          OPENAI_API_KEY: "sk-fake-key-for-testing-only"
+          # Use SQLite for tests (no PostgreSQL needed in CI)
+          DATABASE_URL: "sqlite+aiosqlite:///./test.db"
+          # API key for auth tests
+          EKI_API_KEYS: "eki-dev-key-changeme,eki-test-key-changeme"
+          # Redis disabled in tests (cache degrades gracefully)
+          REDIS_URL: ""
+        run: |
+          python -m pytest tests/ \
+            --tb=short \
+            -q \
+            --asyncio-mode=strict
+
+      # 5. Upload test results if they fail (makes debugging easier)
+      - name: Upload test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.python-version }}
+          path: |
+            .pytest_cache/
+            *.log
+          retention-days: 7
+
+
+  # ──────────────────────────────────────────────────────────
+  # Job 2: Lint with ruff
+  # ──────────────────────────────────────────────────────────
+  lint:
+    name: "Lint (ruff)"
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install ruff
+        run: pip install ruff==0.6.9
+
+      # KEY CONCEPT — Ruff:
+      #   Ruff is an extremely fast Python linter (written in Rust).
+      #   It replaces flake8, isort, and many pylint checks.
+      #   --select: which rule categories to enforce
+      #   E = pycodestyle errors
+      #   F = Pyflakes (undefined names, unused imports)
+      #   I = isort (import sorting)
+      #   --ignore: rules to skip
+      #   E501: line too long (we use 100 chars, relaxed from 79)
+
+      - name: Run ruff linter
+        run: |
+          ruff check . \
+            --select E,F,I \
+            --ignore E501,E402 \
+            --exclude .venv,migrations
+
+      - name: Run ruff formatter check
+        run: |
+          ruff format . --check \
+            --exclude .venv,migrations
+
+
+  # ──────────────────────────────────────────────────────────
+  # Job 3: Build Docker image
+  # ──────────────────────────────────────────────────────────
+  docker:
+    name: "Docker Build"
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Set up Docker Buildx (enables advanced build features like caching)
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Build the image without pushing
+      # We just want to verify it compiles successfully
+      # KEY CONCEPT — cache-from/cache-to:
+      #   Docker layer caching between CI runs dramatically speeds up builds.
+      #   Without cache: 3-5 minutes per build
+      #   With cache: 30-60 seconds (only changed layers rebuild)
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false    # Don't push to registry (just verify build works)
+          tags: eki-api:${{ github.sha }}
+          cache-from: type=gha    # Use GitHub Actions cache
+          cache-to: type=gha,mode=max
+
+
+  # ──────────────────────────────────────────────────────────
+  # Summary gate: all jobs must pass before merging
+  # ──────────────────────────────────────────────────────────
+  # GitHub branch protection rules reference this job name.
+  # Set "Require status checks: ci-pass" in repo settings.
+  ci-pass:
+    name: "CI Pass"
+    needs: [test, lint, docker]
+    runs-on: ubuntu-latest
+    if: always()    # Run even if previous jobs were skipped
+
+    steps:
+      - name: Check all jobs passed
+        run: |
+          if [[ "${{ needs.test.result }}" != "success" ]]; then
+            echo "❌ Tests failed"
+            exit 1
+          fi
+          if [[ "${{ needs.lint.result }}" != "success" ]]; then
+            echo "❌ Lint failed"
+            exit 1
+          fi
+          if [[ "${{ needs.docker.result }}" != "success" ]]; then
+            echo "❌ Docker build failed"
+            exit 1
+          fi
+          echo "✅ All checks passed!"

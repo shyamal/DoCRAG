@@ -1,0 +1,89 @@
+version: "3.9"
+
+# ============================================================
+# EKI - Full Docker Compose Stack
+#
+# Services:
+#   postgres  - PostgreSQL database
+#   api       - FastAPI application
+#
+# Usage:
+#   docker compose up --build        # First run (builds image)
+#   docker compose up                # Subsequent runs
+#   docker compose down              # Stop all services
+#   docker compose logs -f api       # Follow app logs
+# ============================================================
+
+services:
+
+  # ── PostgreSQL ─────────────────────────────────────────
+  postgres:
+    image: postgres:16
+    container_name: eki_postgres
+    environment:
+      POSTGRES_USER: eki_user
+      POSTGRES_PASSWORD: eki_pass
+      POSTGRES_DB: eki_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eki_user -d eki_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ── Redis (Semantic Cache) ──────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: eki_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --save 60 1 --loglevel warning
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # ── FastAPI Application ─────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: eki_api
+    ports:
+      - "8000:8000"
+    environment:
+      # 'postgres' = service name above — Docker DNS resolves it automatically
+      DATABASE_URL: postgresql+asyncpg://eki_user:eki_pass@postgres:5432/eki_db
+      DEBUG: "false"
+      # OpenAI key read from your .env file (never hardcode secrets in compose)
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      # Redis URL — 'redis' = service name above, Docker DNS resolves it
+      REDIS_URL: redis://redis:6379
+    volumes:
+      # Persist FAISS index and uploaded PDFs outside the container
+      - eki_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy   # Wait until PostgreSQL passes health check
+      redis:
+        condition: service_healthy   # Wait until Redis passes health check
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+
+volumes:
+  postgres_data:   # Persists PostgreSQL data between container restarts
+  eki_data:        # Persists FAISS index + uploaded PDFs
+  redis_data:      # Persists Redis cache between container restarts

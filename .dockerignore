@@ -1,0 +1,21 @@
+# Don't copy these into the Docker image
+.venv/
+__pycache__/
+*.pyc
+.env
+.git/
+.gitignore
+*.md
+
+# Data files (mounted as volumes instead)
+data/uploads/*
+data/faiss_index*
+data/bm25_index.pkl
+
+# Test files (not needed at runtime)
+tests/
+.pytest_cache/
+
+# IDE
+.vscode/
+.idea/

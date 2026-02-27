@@ -1,0 +1,44 @@
+# === Web Framework ===
+fastapi==0.115.0          # Our API framework
+uvicorn[standard]==0.30.6 # ASGI server to run FastAPI
+
+# === Database ===
+sqlalchemy==2.0.35        # ORM for PostgreSQL
+alembic==1.13.3           # Database migrations
+asyncpg==0.31.0           # Async PostgreSQL driver
+psycopg2-binary==2.9.9    # Sync PostgreSQL driver (for Alembic)
+greenlet==3.3.2           # Required by SQLAlchemy async engine
+
+# === PDF Parsing ===
+pdfplumber==0.11.9        # Robust PDF parsing (tables, layouts)
+
+# === Embeddings & Vector Search ===
+openai==1.109.1           # OpenAI API v1.x (embeddings + GPT) — pinned to v1 to avoid v2 breaking changes
+faiss-cpu==1.13.2         # Facebook AI Similarity Search (vector DB)
+numpy==2.2.3              # Numerical arrays (required by FAISS)
+
+# === Text Processing ===
+tiktoken==0.12.0          # OpenAI tokenizer (count tokens accurately)
+langchain-text-splitters==1.1.1  # Smart text chunking
+rank-bm25==0.2.2          # BM25 keyword search for hybrid retrieval
+
+# === Config & Utilities ===
+pydantic==2.9.2           # Data validation (used by FastAPI)
+pydantic-settings==2.5.2  # Load config from .env file
+python-dotenv==1.0.1      # Read .env files
+python-multipart==0.0.12  # File upload support in FastAPI
+
+# === Monitoring & Logging ===
+structlog==24.4.0         # Structured JSON logging
+
+# === Caching ===
+redis==5.0.1              # Redis async client (redis.asyncio) for semantic cache
+
+# === Testing ===
+pytest==8.3.3
+pytest-asyncio==0.24.0
+httpx==0.27.2             # Test HTTP client for FastAPI
+aiosqlite==0.20.0         # Async SQLite driver for in-memory test DB
+
+# === Linting ===
+ruff==0.6.9               # Fast Python linter + formatter (replaces flake8 + isort)

@@ -1,0 +1,43 @@
+# Ruff configuration — Python linter + formatter
+# https://docs.astral.sh/ruff/
+
+# Target Python version
+target-version = "py312"
+
+# Max line length (relaxed from PEP 8's 79 to industry-standard 100)
+line-length = 100
+
+# Files and directories to exclude from linting
+exclude = [
+    ".venv",
+    "__pycache__",
+    "migrations",
+    ".git",
+    "*.egg-info",
+    "data",
+]
+
+[lint]
+# Rule categories to enable:
+# E = pycodestyle errors
+# F = Pyflakes (undefined vars, unused imports)
+# I = isort (import order)
+# UP = pyupgrade (modernize Python syntax)
+select = ["E", "F", "I", "UP"]
+
+# Rules to ignore:
+# E501: line too long (handled by formatter)
+# E402: module import not at top (sometimes needed for FastAPI)
+# F401: imported but unused (too noisy for __init__ files)
+ignore = ["E501", "E402", "F401"]
+
+# Allow unused variables in test files (pytest fixtures sometimes look unused)
+[lint.per-file-ignores]
+"tests/**/*.py" = ["F811"]  # redefinition of unused name (test fixtures)
+
+[format]
+# Use double quotes (PEP 8 and Black default)
+quote-style = "double"
+
+# Indent with 4 spaces
+indent-style = "space"
